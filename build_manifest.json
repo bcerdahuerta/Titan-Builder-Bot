@@ -1,0 +1,101 @@
+[
+    {
+        "component_type": "GPU",
+        "component_name": "NVIDIA RTX 4090 24GB",
+        "search_terms": [
+            "RTX 4090",
+            "GeForce RTX 4090 24GB"
+        ],
+        "preferred_vendors": [
+            "AMAZON",
+            "SICSA"
+        ],
+        "max_price_usd": 2200.0,
+        "default_weight_lbs": 5.5
+    },
+    {
+        "component_type": "CPU",
+        "component_name": "AMD Ryzen 9 7950X",
+        "search_terms": [
+            "Ryzen 9 7950X"
+        ],
+        "preferred_vendors": [
+            "AMAZON"
+        ],
+        "max_price_usd": 650.0,
+        "default_weight_lbs": 1.0
+    },
+    {
+        "component_type": "RAM",
+        "component_name": "Corsair Vengeance 96GB (2x48GB) DDR5",
+        "search_terms": [
+            "96GB (2x48GB) DDR5 Corsair Vengeance"
+        ],
+        "preferred_vendors": [
+            "AMAZON"
+        ],
+        "max_price_usd": 450.0,
+        "default_weight_lbs": 0.5
+    },
+    {
+        "component_type": "MOTHERBOARD",
+        "component_name": "MSI MAG X670E Tomahawk WiFi",
+        "search_terms": [
+            "MSI MAG X670E Tomahawk WiFi"
+        ],
+        "preferred_vendors": [
+            "AMAZON"
+        ],
+        "max_price_usd": 350.0,
+        "default_weight_lbs": 4.5
+    },
+    {
+        "component_type": "SSD",
+        "component_name": "WD_BLACK SN850X 2TB",
+        "search_terms": [
+            "WD_BLACK SN850X 2TB"
+        ],
+        "preferred_vendors": [
+            "AMAZON"
+        ],
+        "max_price_usd": 200.0,
+        "default_weight_lbs": 0.2
+    },
+    {
+        "component_type": "PSU",
+        "component_name": "Corsair RM1000e 1000W Gold",
+        "search_terms": [
+            "Corsair RM1000e 1000W Gold"
+        ],
+        "preferred_vendors": [
+            "SICSA"
+        ],
+        "max_price_usd": 250.0,
+        "default_weight_lbs": 7.0
+    },
+    {
+        "component_type": "CASE",
+        "component_name": "Lian Li Lancool 216",
+        "search_terms": [
+            "Lian Li Lancool 216"
+        ],
+        "preferred_vendors": [
+            "SICSA"
+        ],
+        "max_price_usd": 150.0,
+        "default_weight_lbs": 22.0
+    },
+    {
+        "component_type": "COOLER",
+        "component_name": "Arctic Liquid Freezer III 360",
+        "search_terms": [
+            "Arctic Liquid Freezer III 360"
+        ],
+        "preferred_vendors": [
+            "AMAZON",
+            "SICSA"
+        ],
+        "max_price_usd": 160.0,
+        "default_weight_lbs": 5.0
+    }
+]

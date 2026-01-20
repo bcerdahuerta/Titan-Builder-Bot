@@ -1,0 +1,74 @@
+name: Daily PC Build Quote
+
+on:
+  # Manual trigger
+  workflow_dispatch:
+  
+  # Scheduled: 12:00 UTC = 6:00 AM Nicaragua (UTC-6)
+  schedule:
+    - cron: '0 12 * * *'
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  daily-quote:
+    runs-on: ubuntu-latest
+    
+    # Required for pushing changes back to repo
+    permissions:
+      contents: write
+    
+    steps:
+      # 1. Checkout repository
+      - name: 📥 Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for proper git operations
+      
+      # 2. Setup Python
+      - name: 🐍 Setup Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+      
+      # 3. Install dependencies
+      - name: 📦 Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      
+      # 4. Run the bot
+      - name: 🤖 Run Titan Builder Bot
+        env:
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
+        run: |
+          python main.py
+      
+      # 5. Commit and push price history
+      - name: 📊 Commit Price History
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          
+          # Check if price_history.json was modified
+          if git diff --quiet price_history.json 2>/dev/null; then
+            echo "No changes to price_history.json"
+          else
+            git add price_history.json
+            git commit -m "📈 Update daily price history - $(date +'%Y-%m-%d')"
+            git push
+            echo "✅ Price history updated and pushed!"
+          fi
+      
+      # 6. Upload artifacts (for debugging)
+      - name: 📁 Upload Price History Artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: price-history
+          path: price_history.json
+          retention-days: 30
