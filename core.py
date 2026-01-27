@@ -180,7 +180,7 @@ class BuildManager:
                 # Try each search term until we find a result
                 product: Optional[ScrapedProduct] = None
                 for term in component.search_terms:
-                    product = scraper.scrape(term)
+                    product = scraper.scrape(term, max_price=component.max_price_usd)
                     if product:
                         break
 

@@ -4,5 +4,4 @@ pydantic-settings>=2.0.0
 
 # Scraping Engine (Stealth Mode)
 curl_cffi>=0.5.10
-duckduckgo-search>=4.0.0
 beautifulsoup4>=4.12.0

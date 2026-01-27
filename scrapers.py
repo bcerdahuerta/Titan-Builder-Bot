@@ -1,6 +1,6 @@
 """
 Scraping Engine - Strategy Pattern Implementation
-Sprint 6: Scraper Debug & Fix
+Sprint 7: Scraper Logic Overhaul (Direct Attack)
 """
 
 import re
@@ -9,11 +9,10 @@ import logging
 import random
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from urllib.parse import quote_plus
 
 from curl_cffi import requests
-from duckduckgo_search import DDGS
 from bs4 import BeautifulSoup
 
 from config import (
@@ -64,184 +63,156 @@ class BaseScraper(ABC):
             
         return None
 
-    def _find_product_url(self, query: str, site_filter: str) -> Optional[str]:
-        """Discover product URL using DuckDuckGo Search"""
-        try:
-            search_query = f"{query} site:{site_filter}"
-            with DDGS() as ddgs:
-                # Use list(ddgs.text(...)) with specific syntax
-                results = list(ddgs.text(search_query, max_results=5))
-                if not results:
-                    logger.warning(f"⚠️ DDG: No results for {query}")
-                    return None
-
-                for r in results:
-                    link = r.get('href')
-                    if link and site_filter in link:
-                        logger.info(f"🔍 DDG found link: {link}")
-                        return link
-            return None
-        except Exception as e:
-            logger.error(f"❌ DDG Error for {query}: {e}")
-            return None
-
     @abstractmethod
-    def scrape(self, term: str) -> Optional[ScrapedProduct]:
+    def scrape(self, term: str, max_price: float = 99999.0) -> Optional[ScrapedProduct]:
         """Abstract method to scrape a product by search term"""
         pass
 
 
 class AmazonScraper(BaseScraper):
-    """Amazon.com Scraper with DDG Fallback Discovery"""
+    """Amazon.com Direct Stealth Scraper"""
 
     def __init__(self):
         super().__init__()
         self.vendor = Vendor.AMAZON
 
-    def scrape(self, term: str) -> Optional[ScrapedProduct]:
-        """Scrapes Amazon using DuckDuckGo to find the URL first"""
-        logger.info(f"[AMAZON] Searching via DDG: {term}")
+    def scrape(self, term: str, max_price: float = 99999.0) -> Optional[ScrapedProduct]:
+        """Scrapes Amazon directly using search URL and stealth requests"""
+        search_url = f"https://www.amazon.com/s?k={quote_plus(term)}"
+        logger.info(f"[AMAZON] Direct Search: {term}")
         
-        # 1. Find product URL via DDG
-        url = self._find_product_url(term, "amazon.com")
-        if not url:
-            return None
-
-        # 2. Get HTML
-        html = self._get_html(url)
+        html = self._get_html(search_url)
         if not html:
             return None
 
-        # 3. Parse with BeautifulSoup
         soup = BeautifulSoup(html, "html.parser")
         
-        try:
-            # Extract Title
-            title_tag = soup.select_one("#productTitle") or soup.select_one(".a-size-large")
-            title = title_tag.get_text(strip=True) if title_tag else "Unknown Title"
-
-            # Extract Price (Modern Selectors)
-            price = None
-            price_selectors = [
-                "span.a-price-whole",
-                "span.a-price span.a-offscreen",
-                "#priceblock_ourprice",
-                ".a-color-price"
-            ]
-            
-            for selector in price_selectors:
-                price_elem = soup.select_one(selector)
-                if price_elem:
-                    price_text = price_elem.get_text(strip=True)
-                    # Find numeric part
-                    match = re.search(r"(\d+[\.,]\d+)", price_text)
+        # Find all search result cards
+        search_results = soup.select("div[data-component-type='s-search-result']")
+        
+        for result in search_results:
+            try:
+                # 1. Price extraction (Waterfall)
+                price = None
+                price_selectors = [".a-price-whole", ".a-offscreen", ".a-color-price"]
+                
+                for selector in price_selectors:
+                    price_elem = result.select_one(selector)
+                    if price_elem:
+                        price_text = price_elem.get_text(strip=True)
+                        match = re.search(r"(\d+[\.,]\d+)", price_text)
+                        if match:
+                            price = float(match.group(1).replace(",", ""))
+                            break
+                
+                if not price:
+                    # Generic fallback in result text
+                    text = result.get_text()
+                    match = re.search(r"\$\s?(\d+[\.,]\d+)", text)
                     if match:
                         price = float(match.group(1).replace(",", ""))
-                        break
-            
-            if not price:
-                # Fallback: search for $ symbol
-                text_content = soup.get_text()
-                match = re.search(r"\$\s?(\d+[\.,]\d+)", text_content)
-                if match:
-                    price = float(match.group(1).replace(",", ""))
 
-            if not price or title == "Unknown Title":
-                logger.error(f"[AMAZON] Error parsing {url}: Title/Price not found")
-                return None
+                # 2. Filter Price: > $10 and < max_price
+                if not price or not (10 < price < max_price):
+                    continue
 
-            return ScrapedProduct(
-                name=title,
-                price=price,
-                currency="USD",
-                url=url,
-                weight_lbs=0.0,
-                vendor=self.vendor,
-                timestamp=datetime.now(),
-            )
+                # 3. Title extraction
+                title_tag = result.select_one("h2") or result.select_one(".a-text-normal")
+                title = title_tag.get_text(strip=True) if title_tag else "Unknown Product"
 
-        except Exception as e:
-            logger.error(f"[AMAZON] Unexpected error parsing {url}: {e}")
-            return None
+                # 4. URL extraction
+                link_tag = result.select_one("a.a-link-normal")
+                url_path = link_tag['href'] if link_tag else ""
+                product_url = f"https://www.amazon.com{url_path}" if url_path.startswith("/") else url_path
+
+                logger.info(f"[AMAZON] Found valid product: {title} (${price})")
+                
+                return ScrapedProduct(
+                    name=title,
+                    price=price,
+                    currency="USD",
+                    url=product_url,
+                    weight_lbs=0.0,
+                    vendor=self.vendor,
+                    timestamp=datetime.now(),
+                )
+
+            except Exception as e:
+                logger.error(f"[AMAZON] Error parsing result card: {e}")
+                continue
+
+        logger.warning(f"[AMAZON] No valid products found for: {term}")
+        return None
 
 
 class SicsaScraper(BaseScraper):
-    """SICSA Nicaragua Scraper with Direct Search and DDG Fallback"""
+    """SICSA Nicaragua Scraper with Max Price Logic"""
 
     def __init__(self):
         super().__init__()
         self.vendor = Vendor.SICSA
 
-    def scrape(self, term: str) -> Optional[ScrapedProduct]:
-        """Scrapes SICSA with direct search and fallback to DDG"""
-        logger.info(f"[SICSA] Searching: {term}")
-        
-        # 1. Try Direct Search
+    def scrape(self, term: str, max_price: float = 99999.0) -> Optional[ScrapedProduct]:
+        """Scrapes SICSA and selects the highest price found in the results/page"""
         search_url = f"{SICSA_BASE_URL}/?s={quote_plus(term)}&post_type=product"
+        logger.info(f"[SICSA] Max Price Search: {term}")
+        
         html = self._get_html(search_url)
-        url = search_url
-        
-        # 2. Fallback to DDG if direct search fails or no results
-        if not html or "No se encontraron productos" in html:
-            logger.info(f"[SICSA] Direct search failed, trying DDG fallback")
-            url = self._find_product_url(term, "sicsa.com.ni")
-            if url:
-                html = self._get_html(url)
-        
         if not html:
             return None
 
         soup = BeautifulSoup(html, "html.parser")
         
-        try:
-            # Detect if it's a search results page or single product
-            product_card = soup.select_one(".product")
-            if product_card and not soup.select_one("h1.product_title"):
-                # Search Results List
-                title_tag = product_card.select_one(".woocommerce-loop-product__title") or product_card.select_one("h2")
-                price_tag = product_card.select_one("ins .woocommerce-Price-amount") or product_card.select_one(".woocommerce-Price-amount")
-                link_tag = product_card.select_one("a")
-                if link_tag: url = link_tag['href']
-            else:
-                # Single Product Page
-                title_tag = soup.select_one("h1.product_title") or soup.select_one(".product_title") or soup.select_one("h1")
-                price_tag = soup.select_one("ins .woocommerce-Price-amount") or soup.select_one(".woocommerce-Price-amount") or soup.select_one("p.price")
+        # Algorithm: Busca TODOS los elementos de precio posibles y elige el valor numérico más alto
+        price_selectors = [".woocommerce-Price-amount", ".price", "ins .amount", "bdi"]
+        candidates = []
+        
+        for selector in price_selectors:
+            elems = soup.select(selector)
+            for el in elems:
+                text = el.get_text(strip=True)
+                # Clean: remove C$, NIO, commas, spaces
+                clean_text = text.replace("C$", "").replace("NIO", "").replace(",", "").replace(" ", "").strip()
+                match = re.search(r"(\d+\.?\d*)", clean_text)
+                if match:
+                    try:
+                        val = float(match.group(1))
+                        if val > 0:
+                            candidates.append(val)
+                    except ValueError:
+                        continue
 
-            title = title_tag.get_text(strip=True) if title_tag else "Unknown Title"
-            
-            if not price_tag:
-                logger.error(f"[SICSA] Error parsing {url}: Price not found")
-                return None
-
-            # Extract NIO Price
-            price_text = price_tag.get_text(strip=True)
-            logger.info(f" [DEBUG] Raw Price Text found: {price_text}")
-            
-            # Clean: remove C$, commas, spaces
-            clean_price = price_text.replace("C$", "").replace(",", "").replace(" ", "").strip()
-            # Extract only numbers
-            match = re.search(r"(\d+\.?\d*)", clean_price)
-            if not match:
-                return None
-            
-            price_nio = float(match.group(1))
-            
-            # Convert to USD: (Price / rate) * (1 + tax)
-            price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
-
-            return ScrapedProduct(
-                name=title,
-                price=round(price_usd, 2),
-                currency="USD",
-                url=url,
-                weight_lbs=0.0,
-                vendor=self.vendor,
-                timestamp=datetime.now(),
-            )
-
-        except Exception as e:
-            logger.error(f"[SICSA] Unexpected error parsing {url}: {e}")
+        if not candidates:
+            logger.error(f"[SICSA] No price candidates found for {term}")
             return None
+
+        # Pick MAX() as the real price
+        price_nio = max(candidates)
+        logger.info(f" [DEBUG] SICSA Candidates: {candidates} | Selected Max: {price_nio}")
+
+        # Convert to USD: (Price / rate) * (1 + tax)
+        price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
+
+        # Basic title and URL info
+        first_product = soup.select_one(".product")
+        if first_product:
+            title_tag = first_product.select_one(".woocommerce-loop-product__title") or first_product.select_one("h1") or first_product.select_one("h2")
+            title = title_tag.get_text(strip=True) if title_tag else f"Result for {term}"
+            link_tag = first_product.select_one("a")
+            url = link_tag['href'] if link_tag else search_url
+        else:
+            title = f"Result for {term}"
+            url = search_url
+
+        return ScrapedProduct(
+            name=title,
+            price=round(price_usd, 2),
+            currency="USD",
+            url=url,
+            weight_lbs=0.0,
+            vendor=self.vendor,
+            timestamp=datetime.now(),
+        )
 
 
 class ScraperFactory:
@@ -262,55 +233,12 @@ class ScraperFactory:
 
 if __name__ == "__main__":
     # Quick test
-    print("Testing Scrapers Sprint 6...")
+    print("🚀 Testing Scrapers Sprint 7 (Direct Attack)...")
     
     # Test Amazon
     amazon = ScraperFactory.get_scraper(Vendor.AMAZON)
-    print(amazon.scrape("Ryzen 7 5800X"))
+    print(f"Amazon Search Result: {amazon.scrape('RTX 4070')}")
 
     # Test SICSA
     sicsa = ScraperFactory.get_scraper(Vendor.SICSA)
-    print(sicsa.scrape("Monitor 24"))
-
-
-class ScraperFactory:
-    """Factory for creating scraper instances"""
-
-    _scrapers = {
-        Vendor.AMAZON: AmazonScraper,
-        Vendor.SICSA: SicsaScraper,
-    }
-
-    @staticmethod
-    def get_scraper(vendor: Vendor) -> BaseScraper:
-        scraper_class = ScraperFactory._scrapers.get(vendor)
-        if not scraper_class:
-            raise ValueError(f"No scraper for vendor: {vendor}")
-        return scraper_class()
-
-
-if __name__ == "__main__":
-    # Quick test
-    print("Testing Scrapers in Stealth Mode...")
-    
-    # Test Amazon
-    try:
-        amazon = ScraperFactory.get_scraper(Vendor.AMAZON)
-        res = amazon.scrape("RTX 4060 Ti")
-        if res:
-            print(f"Amazon Success: {res.name} - ${res.price}")
-        else:
-            print("Amazon Failed")
-    except Exception as e:
-        print(f"Amazon Error: {e}")
-
-    # Test SICSA
-    try:
-        sicsa = ScraperFactory.get_scraper(Vendor.SICSA)
-        res = sicsa.scrape("Monitor LG 24")
-        if res:
-            print(f"SICSA Success: {res.name} - ${res.price}")
-        else:
-            print("SICSA Failed")
-    except Exception as e:
-        print(f"SICSA Error: {e}")
+    print(f"SICSA Search Result: {sicsa.scrape('Ryzen 5 5600')}")
