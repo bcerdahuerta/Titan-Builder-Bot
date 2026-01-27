@@ -1,6 +1,6 @@
 """
 Scraping Engine - Strategy Pattern Implementation
-Sprint 7: Scraper Logic Overhaul (Direct Attack)
+Sprint 8: Precision Targeting (Final Fix)
 """
 
 import re
@@ -32,21 +32,22 @@ logger = logging.getLogger(__name__)
 
 
 class BaseScraper(ABC):
-    """Abstract Base Class for all scrapers with evasion techniques"""
+    """Abstract Base Class for all scrapers with modern evasion techniques"""
 
     def __init__(self):
         self.session = requests.Session()
 
     def _get_html(self, url: str, retries: int = 2) -> Optional[str]:
-        """Fetch HTML using curl_cffi with browser impersonation"""
+        """Fetch HTML using curl_cffi with browser impersonation (Chrome 124)"""
         for attempt in range(retries + 1):
             try:
-                # Random delay to simulate human behavior
-                time.sleep(random.uniform(1, 3))
+                # Random delay to simulate human behavior (Increased in Sprint 8)
+                delay = random.uniform(2, 5)
+                time.sleep(delay)
                 
                 response = self.session.get(
                     url, 
-                    impersonate="chrome110",
+                    impersonate="chrome124",
                     timeout=30
                 )
                 
@@ -70,7 +71,7 @@ class BaseScraper(ABC):
 
 
 class AmazonScraper(BaseScraper):
-    """Amazon.com Direct Stealth Scraper"""
+    """Amazon.com Direct Stealth Scraper with modern cammouflage"""
 
     def __init__(self):
         super().__init__()
@@ -146,16 +147,28 @@ class AmazonScraper(BaseScraper):
 
 
 class SicsaScraper(BaseScraper):
-    """SICSA Nicaragua Scraper with Max Price Logic"""
+    """SICSA Nicaragua Scraper with Precision Targeting"""
 
     def __init__(self):
         super().__init__()
         self.vendor = Vendor.SICSA
 
+    def _extract_numeric_price(self, price_text: str) -> Optional[float]:
+        """Cleans and extracts numeric value from price text"""
+        # Clean: remove C$, NIO, commas, spaces
+        clean_text = price_text.replace("C$", "").replace("NIO", "").replace(",", "").replace(" ", "").strip()
+        match = re.search(r"(\d+\.?\d*)", clean_text)
+        if match:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                return None
+        return None
+
     def scrape(self, term: str, max_price: float = 99999.0) -> Optional[ScrapedProduct]:
-        """Scrapes SICSA and selects the highest price found in the results/page"""
+        """Scrapes SICSA using iterative container search and fuzzy title validation"""
         search_url = f"{SICSA_BASE_URL}/?s={quote_plus(term)}&post_type=product"
-        logger.info(f"[SICSA] Max Price Search: {term}")
+        logger.info(f"[SICSA] Precision Search: {term}")
         
         html = self._get_html(search_url)
         if not html:
@@ -163,56 +176,72 @@ class SicsaScraper(BaseScraper):
 
         soup = BeautifulSoup(html, "html.parser")
         
-        # Algorithm: Busca TODOS los elementos de precio posibles y elige el valor numérico más alto
-        price_selectors = [".woocommerce-Price-amount", ".price", "ins .amount", "bdi"]
-        candidates = []
+        # 1. Look for product list containers
+        containers = soup.select("ul.products, div.products")
+        if containers:
+            # 2. Iterate over product cards
+            product_cards = soup.select("li.product, div.product-small")
+            
+            for card in product_cards:
+                title_tag = card.select_one(".woocommerce-loop-product__title, .name, h2, h3")
+                price_tag = card.select_one(".price")
+                
+                if title_tag and price_tag:
+                    title = title_tag.get_text(strip=True)
+                    price_text = price_tag.get_text(strip=True)
+                    
+                    # Fuzzy match check: Are search term keywords in the title?
+                    # Example: term "Case" -> title must have "Case" or "Gabinete" (common in Sicsa)
+                    # We'll do a simple lowercase check for any keyword in the search term
+                    keywords = term.lower().split()
+                    if any(kw in title.lower() for kw in keywords):
+                        price_nio = self._extract_numeric_price(price_text)
+                        
+                        if price_nio and price_nio > 0:
+                            price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
+                            
+                            # URL extraction
+                            link_tag = card.select_one("a")
+                            product_url = link_tag['href'] if link_tag else search_url
+                            
+                            logger.info(f"[SICSA] Found targeted product: {title} (C${price_nio})")
+                            
+                            return ScrapedProduct(
+                                name=title,
+                                price=round(price_usd, 2),
+                                currency="USD",
+                                url=product_url,
+                                weight_lbs=0.0,
+                                vendor=self.vendor,
+                                timestamp=datetime.now(),
+                            )
+
+        # 3. Fallback: If no list found or no match in list, handle potential direct product page
+        title_tag = soup.select_one("h1.product_title")
+        price_tag = soup.select_one("p.price")
         
-        for selector in price_selectors:
-            elems = soup.select(selector)
-            for el in elems:
-                text = el.get_text(strip=True)
-                # Clean: remove C$, NIO, commas, spaces
-                clean_text = text.replace("C$", "").replace("NIO", "").replace(",", "").replace(" ", "").strip()
-                match = re.search(r"(\d+\.?\d*)", clean_text)
-                if match:
-                    try:
-                        val = float(match.group(1))
-                        if val > 0:
-                            candidates.append(val)
-                    except ValueError:
-                        continue
+        if title_tag and price_tag:
+            title = title_tag.get_text(strip=True)
+            price_text = price_tag.get_text(strip=True)
+            
+            price_nio = self._extract_numeric_price(price_text)
+            if price_nio and price_nio > 0:
+                price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
+                
+                logger.info(f"[SICSA] Found fallback product (Direct Page): {title} (C${price_nio})")
+                
+                return ScrapedProduct(
+                    name=title,
+                    price=round(price_usd, 2),
+                    currency="USD",
+                    url=search_url,
+                    weight_lbs=0.0,
+                    vendor=self.vendor,
+                    timestamp=datetime.now(),
+                )
 
-        if not candidates:
-            logger.error(f"[SICSA] No price candidates found for {term}")
-            return None
-
-        # Pick MAX() as the real price
-        price_nio = max(candidates)
-        logger.info(f" [DEBUG] SICSA Candidates: {candidates} | Selected Max: {price_nio}")
-
-        # Convert to USD: (Price / rate) * (1 + tax)
-        price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
-
-        # Basic title and URL info
-        first_product = soup.select_one(".product")
-        if first_product:
-            title_tag = first_product.select_one(".woocommerce-loop-product__title") or first_product.select_one("h1") or first_product.select_one("h2")
-            title = title_tag.get_text(strip=True) if title_tag else f"Result for {term}"
-            link_tag = first_product.select_one("a")
-            url = link_tag['href'] if link_tag else search_url
-        else:
-            title = f"Result for {term}"
-            url = search_url
-
-        return ScrapedProduct(
-            name=title,
-            price=round(price_usd, 2),
-            currency="USD",
-            url=url,
-            weight_lbs=0.0,
-            vendor=self.vendor,
-            timestamp=datetime.now(),
-        )
+        logger.warning(f"[SICSA] No precision match found for: {term}")
+        return None
 
 
 class ScraperFactory:
@@ -233,7 +262,7 @@ class ScraperFactory:
 
 if __name__ == "__main__":
     # Quick test
-    print("🚀 Testing Scrapers Sprint 7 (Direct Attack)...")
+    print("🚀 Testing Scrapers Sprint 8 (Precision Targeting)...")
     
     # Test Amazon
     amazon = ScraperFactory.get_scraper(Vendor.AMAZON)
