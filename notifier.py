@@ -121,34 +121,69 @@ class EmailNotifier:
         # Build component rows
         component_rows = ""
         for comp in components:
+            url = comp.get("url", "#")
             if comp.get("found"):
                 status_icon = "✅"
                 vendor = comp.get("vendor", "N/A")
+                name = comp.get("scraped_name", comp.get("component_name", "Unknown"))
                 original = f"${comp.get('original_price_usd', 0):.2f}"
                 landed = f"${comp.get('landed_cost_usd', 0):.2f}"
                 vendor_color = "#FF9900" if vendor == "AMAZON" else "#2E86AB"
+                
+                # Link Wrapper for Name
+                comp_display = f"""
+                <div style="font-weight: bold; color: #333;">
+                    <a href="{url}" style="text-decoration: none; color: #2c3e50;">
+                        {comp.get('component_type', 'N/A')} 🔗
+                    </a>
+                </div>
+                <div style="font-size: 11px; color: #666; max-width: 250px; 
+                            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    {name}
+                </div>
+                """
+                
+                # Link Wrapper for Vendor Badge
+                vendor_display = f"""
+                <a href="{url}" style="text-decoration: none;">
+                    <span style="background: {vendor_color}; color: white; 
+                                 padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                        {vendor}
+                    </span>
+                </a>
+                """
             else:
                 status_icon = "❌"
-                vendor = "NOT FOUND"
+                comp_display = f"""
+                <div style="color: #999;">{comp.get('component_type', 'N/A')}</div>
+                <div style="font-size: 11px; color: #ccc;">No disponible</div>
+                """
+                vendor_display = f"""
+                <span style="background: #eee; color: #999; 
+                             padding: 4px 8px; border-radius: 4px; font-size: 11px;">
+                    N/A
+                </span>
+                """
                 original = "-"
                 landed = "-"
-                vendor_color = "#999"
 
             component_rows += f"""
             <tr style="border-bottom: 1px solid #eee;">
-                <td style="padding: 12px 8px; font-size: 14px;">
-                    {status_icon} {comp.get('component_type', 'N/A')}
+                <td style="padding: 12px 8px;">
+                    <table cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                            <td style="padding-right: 8px; font-size: 18px;">{status_icon}</td>
+                            <td>{comp_display}</td>
+                        </tr>
+                    </table>
                 </td>
                 <td style="padding: 12px 8px; text-align: center;">
-                    <span style="background: {vendor_color}; color: white; 
-                                 padding: 4px 8px; border-radius: 4px; font-size: 12px;">
-                        {vendor}
-                    </span>
+                    {vendor_display}
                 </td>
-                <td style="padding: 12px 8px; text-align: right; font-size: 14px;">
+                <td style="padding: 12px 8px; text-align: right; font-size: 13px; color: #666;">
                     {original}
                 </td>
-                <td style="padding: 12px 8px; text-align: right; font-weight: bold; font-size: 14px;">
+                <td style="padding: 12px 8px; text-align: right; font-weight: bold; font-size: 14px; color: #1a1a2e;">
                     {landed}
                 </td>
             </tr>
