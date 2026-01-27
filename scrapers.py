@@ -1,6 +1,6 @@
 """
 Scraping Engine - Strategy Pattern Implementation
-Sprint 5: Scraper Refactor (Stealth Mode)
+Sprint 6: Scraper Debug & Fix
 """
 
 import re
@@ -69,14 +69,21 @@ class BaseScraper(ABC):
         try:
             search_query = f"{query} site:{site_filter}"
             with DDGS() as ddgs:
+                # Use list(ddgs.text(...)) with specific syntax
                 results = list(ddgs.text(search_query, max_results=5))
-                if results:
-                    url = results[0]['href']
-                    logger.info(f"🔍 DuckDuckGo encontró: {url}")
-                    return url
+                if not results:
+                    logger.warning(f"⚠️ DDG: No results for {query}")
+                    return None
+
+                for r in results:
+                    link = r.get('href')
+                    if link and site_filter in link:
+                        logger.info(f"🔍 DDG found link: {link}")
+                        return link
+            return None
         except Exception as e:
-            logger.error(f"DuckDuckGo search failed for {query}: {e}")
-        return None
+            logger.error(f"❌ DDG Error for {query}: {e}")
+            return None
 
     @abstractmethod
     def scrape(self, term: str) -> Optional[ScrapedProduct]:
@@ -95,7 +102,7 @@ class AmazonScraper(BaseScraper):
         """Scrapes Amazon using DuckDuckGo to find the URL first"""
         logger.info(f"[AMAZON] Searching via DDG: {term}")
         
-        # 1. Find product URL via DDG (Don't search direct on Amazon)
+        # 1. Find product URL via DDG
         url = self._find_product_url(term, "amazon.com")
         if not url:
             return None
@@ -116,8 +123,8 @@ class AmazonScraper(BaseScraper):
             # Extract Price (Modern Selectors)
             price = None
             price_selectors = [
+                "span.a-price-whole",
                 "span.a-price span.a-offscreen",
-                ".a-price-whole",
                 "#priceblock_ourprice",
                 ".a-color-price"
             ]
@@ -133,7 +140,7 @@ class AmazonScraper(BaseScraper):
                         break
             
             if not price:
-                # Fallback: search for $ symbol in text
+                # Fallback: search for $ symbol
                 text_content = soup.get_text()
                 match = re.search(r"\$\s?(\d+[\.,]\d+)", text_content)
                 if match:
@@ -141,7 +148,6 @@ class AmazonScraper(BaseScraper):
 
             if not price or title == "Unknown Title":
                 logger.error(f"[AMAZON] Error parsing {url}: Title/Price not found")
-                logger.warning("⚠️ HTML descargado pero precio no encontrado (posible cambio de selector)")
                 return None
 
             return ScrapedProduct(
@@ -188,31 +194,37 @@ class SicsaScraper(BaseScraper):
         soup = BeautifulSoup(html, "html.parser")
         
         try:
-            # If it's a search result page, take the first product
+            # Detect if it's a search results page or single product
             product_card = soup.select_one(".product")
-            if product_card and not soup.select_one(".product_title"): # It's a list
-                title_tag = product_card.select_one(".woocommerce-loop-product__title")
-                title = title_tag.get_text(strip=True) if title_tag else "Unknown Title"
-                price_tag = product_card.select_one(".woocommerce-Price-amount")
+            if product_card and not soup.select_one("h1.product_title"):
+                # Search Results List
+                title_tag = product_card.select_one(".woocommerce-loop-product__title") or product_card.select_one("h2")
+                price_tag = product_card.select_one("ins .woocommerce-Price-amount") or product_card.select_one(".woocommerce-Price-amount")
                 link_tag = product_card.select_one("a")
                 if link_tag: url = link_tag['href']
             else:
-                # It's a single product page
-                title_tag = soup.select_one(".product_title")
-                title = title_tag.get_text(strip=True) if title_tag else "Unknown Title"
-                price_tag = soup.select_one(".woocommerce-Price-amount")
+                # Single Product Page
+                title_tag = soup.select_one("h1.product_title") or soup.select_one(".product_title") or soup.select_one("h1")
+                price_tag = soup.select_one("ins .woocommerce-Price-amount") or soup.select_one(".woocommerce-Price-amount") or soup.select_one("p.price")
 
+            title = title_tag.get_text(strip=True) if title_tag else "Unknown Title"
+            
             if not price_tag:
                 logger.error(f"[SICSA] Error parsing {url}: Price not found")
                 return None
 
             # Extract NIO Price
             price_text = price_tag.get_text(strip=True)
-            match = re.search(r"([\d,]+\.?\d*)", price_text)
+            logger.info(f" [DEBUG] Raw Price Text found: {price_text}")
+            
+            # Clean: remove C$, commas, spaces
+            clean_price = price_text.replace("C$", "").replace(",", "").replace(" ", "").strip()
+            # Extract only numbers
+            match = re.search(r"(\d+\.?\d*)", clean_price)
             if not match:
                 return None
             
-            price_nio = float(match.group(1).replace(",", ""))
+            price_nio = float(match.group(1))
             
             # Convert to USD: (Price / rate) * (1 + tax)
             price_usd = (price_nio / EXCHANGE_RATE_NIO_TO_USD) * (1 + SICSA_TAX_RATE)
@@ -230,6 +242,35 @@ class SicsaScraper(BaseScraper):
         except Exception as e:
             logger.error(f"[SICSA] Unexpected error parsing {url}: {e}")
             return None
+
+
+class ScraperFactory:
+    """Factory for creating scraper instances"""
+
+    _scrapers = {
+        Vendor.AMAZON: AmazonScraper,
+        Vendor.SICSA: SicsaScraper,
+    }
+
+    @staticmethod
+    def get_scraper(vendor: Vendor) -> BaseScraper:
+        scraper_class = ScraperFactory._scrapers.get(vendor)
+        if not scraper_class:
+            raise ValueError(f"No scraper for vendor: {vendor}")
+        return scraper_class()
+
+
+if __name__ == "__main__":
+    # Quick test
+    print("Testing Scrapers Sprint 6...")
+    
+    # Test Amazon
+    amazon = ScraperFactory.get_scraper(Vendor.AMAZON)
+    print(amazon.scrape("Ryzen 7 5800X"))
+
+    # Test SICSA
+    sicsa = ScraperFactory.get_scraper(Vendor.SICSA)
+    print(sicsa.scrape("Monitor 24"))
 
 
 class ScraperFactory:
